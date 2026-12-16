@@ -23,5 +23,9 @@
   "devDependencies": {
     "tailwindcss-animate": "^1.0.7",
     "tailwindcss-animation-delay": "^2.0.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "sharp": true
   }
 }
