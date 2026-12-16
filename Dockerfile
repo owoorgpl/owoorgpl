@@ -1,7 +1,7 @@
 FROM node:lts AS build
 WORKDIR /app
 COPY . .
-RUN npm i
+RUN npm ci
 RUN npm run build
 
 FROM nginx:alpine AS runtime
