@@ -3,8 +3,14 @@ set -euo pipefail
 
 json=$1
 target=$2
+kind=$3
+case $kind in
+  image) label="Docker image" ;;
+  repo) label="Repository" ;;
+  *) echo "Unknown scan kind: $kind (expected: image or repo)" >&2; exit 1 ;;
+esac
 findings=$(mktemp)
-report=trivy-report.txt
+report=trivy-$kind-report.txt
 
 jq '[.Results[]? | .Target as $t |
       (.Vulnerabilities[]? | {type: "vuln", sev: .Severity, id: .VulnerabilityID,
@@ -25,7 +31,8 @@ count()   { jq --arg s "$1" '[.[] | select(.sev == $s)] | length' "$findings"; }
 count_t() { jq --arg t "$1" '[.[] | select(.type == $t)] | length' "$findings"; }
 
 {
-  echo "Trivy scan: $target"
+  echo "Trivy scan: $label"
+  echo "$target"
   echo "Commit: $GITHUB_SHA"
   for type in vuln secret misconfig; do
     case $type in
@@ -47,10 +54,14 @@ if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
   exit 0
 fi
 
-caption=$(printf 'Trivy: %s\nCRITICAL: %s · HIGH: %s · MEDIUM: %s\nVulnerabilities: %s · Secrets: %s · Misconfigurations: %s\nCommit: %s\nRun: %s' \
-  "$target" "$(count CRITICAL)" "$(count HIGH)" "$(count MEDIUM)" \
-  "$(count_t vuln)" "$(count_t secret)" "$(count_t misconfig)" \
-  "${GITHUB_SHA::7}" "$RUN_URL")
+types="Vulnerabilities: $(count_t vuln) · Secrets: $(count_t secret)"
+if [ "$kind" != image ]; then
+  types+=" · Misconfigurations: $(count_t misconfig)"
+fi
+
+caption=$(printf 'Trivy scan %s\n%s\n\nCRITICAL: %s · HIGH: %s · MEDIUM: %s\n%s\n\nCommit: %s\nRun: %s' \
+  "$label" "$target" "$(count CRITICAL)" "$(count HIGH)" "$(count MEDIUM)" \
+  "$types" "${GITHUB_SHA::7}" "$RUN_URL")
 
 curl -sS --fail-with-body -o /dev/null \
   --form-string "chat_id=$TELEGRAM_CHAT_ID" \

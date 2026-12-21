@@ -92,7 +92,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TARGET: ghcr.io/${{ github.repository }}:${{ needs.build-image.outputs.branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .github/scripts/trivy-telegram.sh trivy.json "$TARGET"
+        run: bash .github/scripts/trivy-telegram.sh trivy.json "$TARGET" image
 
   deploy-to-dev:
     if: github.ref == 'refs/heads/dev'
