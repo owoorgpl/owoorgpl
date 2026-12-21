@@ -6,6 +6,10 @@ on:
       - dev
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-image:
     runs-on: ubuntu-latest
@@ -15,37 +19,89 @@ jobs:
     steps:
       # Checkout
       - name: Checkout website
-        uses: actions/checkout@main
-      
+        uses: actions/checkout@v7
+
       # Branch
       - name: Get branch and tag vars
         shell: bash
-        run: echo "branch=${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}" >> $GITHUB_OUTPUT
+        run: |
+          branch="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          echo "branch=${branch//\//-}" >> "$GITHUB_OUTPUT"
         id: vars
 
       # Prepare
-      - name: Login to GHCR registry
-        uses: docker/login-action@master
+      - name: Login to ghcr.io
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      
+
       # Build and push
       - name: Build and push
-        uses: docker/build-push-action@master
-        with: 
+        id: build
+        uses: docker/build-push-action@v7
+        with:
           context: .
+          pull: true
           push: true
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.vars.outputs.branch }}
             ghcr.io/${{ github.repository }}:latest
+    outputs:
+      branch: ${{ steps.vars.outputs.branch }}
+      digest: ${{ steps.build.outputs.digest }}
+
+  scan-image:
+    needs: build-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      # Checkout
+      - name: Checkout scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      # Prepare
+      - name: Login to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Scan
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ghcr.io/${{ github.repository }}@${{ needs.build-image.outputs.digest }}
+          format: json
+          output: trivy.json
+          severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
+          exit-code: 0
+
+      # Notify
+      - name: Send findings to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TARGET: ghcr.io/${{ github.repository }}:${{ needs.build-image.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/trivy-telegram.sh trivy.json "$TARGET"
 
   deploy-to-dev:
     if: github.ref == 'refs/heads/dev'
     needs: build-image
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: Trigger deploy webhook
-        shell: bash
-        run: ${{ secrets.WEBHOOK_DEV }}
+      - name: Trigger deploy on DEV
+        env:
+          GH_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
+          REPO: ${{ secrets.WEBHOOK_REPO }}
+        run: gh api "repos/$REPO/dispatches" -f event_type=deploy-website-dev-trigger

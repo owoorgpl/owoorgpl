@@ -1,25 +1,39 @@
-# build output
+# NPM
+node_modules/
 dist/
 
-# generated types
+# Astro
 .astro/
 
-# dependencies
-node_modules/
-
-# logs
+# Logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 logs/
 
-# environment variables
+# Secrets
 .env
-.env.production
+.env.*
+!.env.example
 
-# macOS-specific files
+# Caches
+.cache/
+.eslintcache
+*.tsbuildinfo
+coverage/
+
+# OS
 .DS_Store
+Thumbs.db
+desktop.ini
 
-# jetbrains setting folder
+# Jetbrains
 .idea/
+
+# VS Code
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+*.code-workspace
